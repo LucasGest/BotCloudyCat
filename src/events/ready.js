@@ -5,6 +5,7 @@ const { startWeaponCacheScheduler } = require('../utils/valorantWeapons');
 const { startCustomRoleScheduler } = require('../utils/customRoles');
 const { startLiveAnnounceScheduler } = require('../utils/liveAnnounce');
 const { startTrainingReminder } = require('../utils/trainingReminder');
+const { startBumpReminder } = require('../utils/bumpReminder');
 const { startGameActivity } = require('../utils/gameActivity');
 const { startVoiceRanking } = require('../utils/voiceRanking');
 const { seedVoiceSessions } = require('./voiceStateUpdate');
@@ -23,6 +24,7 @@ module.exports = {
     startCustomRoleScheduler(client);
     startLiveAnnounceScheduler(client);
     startTrainingReminder(client);
+    startBumpReminder(client);
     startGameActivity(client, config.guildId).catch((error) => logError('Détection des jeux (démarrage)', error));
     client.guilds
       .fetch(config.guildId)
