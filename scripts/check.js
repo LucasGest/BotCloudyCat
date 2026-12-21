@@ -265,6 +265,45 @@ function jsFiles(dir) {
     }
   });
 
+  await check('Radio : stations valides', () => {
+    const { STATIONS } = require('../src/utils/radio');
+    assert(STATIONS.length > 0 && STATIONS.length <= 25, 'Discord accepte 25 choix au maximum');
+    assert.strictEqual(new Set(STATIONS.map((s) => s.key)).size, STATIONS.length, 'deux stations ont la même clé');
+    for (const s of STATIONS) {
+      assert(/^https:\/\//.test(s.url), `${s.name} : adresse non sécurisée`);
+      assert(`${s.name} (${s.description})`.length <= 100, `${s.name} : nom trop long pour Discord`);
+    }
+    assert(require('@ffmpeg-installer/ffmpeg').path, 'ffmpeg introuvable');
+  });
+
+  await check('/radio : refus clairs (hors vocal, salon muet, station inconnue, rien à arrêter)', async () => {
+    const radio = require('../src/commands/general/radio');
+    const { guild, channel, member, sent } = fakeVoiceGuild();
+    const muet = channel('muet', { canJoin: false });
+    const lucas = member('lucas');
+    const withOptions = (i, sub, station) => Object.assign(i, { options: { getSubcommand: () => sub, getString: () => station } });
+
+    let i = withOptions(fakeInteraction(guild, lucas), 'lancer', 'fip');
+    await radio.execute(i);
+    assert.match(i.answers[0].text, /Rejoins d'abord/, 'membre hors vocal');
+
+    lucas.moveTo(muet);
+    i = withOptions(fakeInteraction(guild, lucas), 'lancer', 'fip');
+    await radio.execute(i);
+    assert.match(i.answers[0].text, /permission de parler/, 'salon où le bot ne peut pas parler');
+
+    i = withOptions(fakeInteraction(guild, lucas), 'lancer', 'inconnue');
+    await radio.execute(i);
+    assert.match(i.answers[0].text, /Station inconnue/);
+
+    i = withOptions(fakeInteraction(guild, lucas), 'stop');
+    await radio.execute(i);
+    assert.match(i.answers[0].text, /Aucune radio/, 'stop sans radio en cours');
+
+    assert(i.answers.every((x) => x.private), 'les refus doivent être visibles seulement par l\'auteur');
+    assert.strictEqual(sent.length, 0, 'aucune connexion vocale après un refus');
+  });
+
   await check('Couleurs de la charte', () => {
     const palette = require('../src/utils/palette');
     for (const [name, c] of Object.entries(palette)) assert(Number.isInteger(c) && c >= 0 && c <= 0xffffff, `${name} n'est pas une couleur valide`);

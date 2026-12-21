@@ -32,6 +32,7 @@ Bot Discord du serveur **CloudyCat** ☁️🐱 (ex-« Les Cacahuètes »), en [
 | `/mes-agents` | Gère la liste de tes agents débloqués. |
 | `/ping` | Latence du bot. |
 | `/quitter` | Fait partir le bot du salon vocal (membres du même salon ou staff). Il part aussi seul après une minute sans personne. |
+| `/radio` | Lance une webradio dans ton salon vocal (lofi, chill, FIP, Mouv'...) ou l'arrête (`/radio stop`). |
 | `/rank` | Niveau et XP d'un membre. |
 | `/solde` | Solde de pattes d'un membre. |
 | `/sondage` | Sondage rapide, jusqu'à 5 options. |
