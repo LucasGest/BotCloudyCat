@@ -326,6 +326,34 @@ function jsFiles(dir) {
     Object.assign(refus, { customId: 'musique:accepter:123', message: { attachments: new Collection() } });
     await musique.handleButton(refus, 'accepter');
     assert.match(refus.answers[0].text, /Réservé au staff/, 'un non-staff ne peut pas valider une demande');
+
+    // « Ajouté » sur une demande Spotify : refusé tant que le MP3 n'est pas dans la bibliothèque.
+    const music = require('../src/utils/music');
+    const realLoad = music.loadLibrary;
+    const modo = member('modo', { staff: true });
+    const ajout = (library) => {
+      music.loadLibrary = async () => library;
+      const i = fakeInteraction(guild, modo);
+      const edits = [];
+      Object.assign(i, {
+        customId: 'musique:ajoute:123', client: { users: { fetch: async () => ({ send: async () => {} }) } },
+        message: { content: '🔗 <@123> voudrait **Die For You**\nlien', attachments: new Collection() },
+        deferUpdate: async () => {}, editReply: async (o) => edits.push(o)
+      });
+      return { i, edits };
+    };
+    try {
+      let t = ajout([]);
+      await musique.handleButton(t.i, 'ajoute');
+      assert.match(t.i.answers[0]?.text ?? '', /Dépose d'abord le MP3 de \*\*Die For You\*\*/, 'MP3 absent : la demande reste ouverte');
+      assert.strictEqual(t.edits.length, 0, 'la demande ne doit pas être close');
+
+      t = ajout([{ id: '1', title: 'VALORANT - Die For You' }]);
+      await musique.handleButton(t.i, 'ajoute');
+      assert.match(t.edits[0]?.content ?? '', /Acceptée par/, 'MP3 présent : la demande est validée');
+    } finally {
+      music.loadLibrary = realLoad;
+    }
   });
 
   await check('Couleurs de la charte', () => {

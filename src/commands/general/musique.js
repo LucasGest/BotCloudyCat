@@ -268,6 +268,20 @@ module.exports = {
     const requesterId = interaction.customId.split(':')[2];
     const attachment = interaction.message.attachments.first();
     const title = /\*\*(.+?)\*\*/.exec(interaction.message.content)?.[1] ?? 'ce morceau';
+
+    // Demande par lien : le bot n'a pas le son, le staff doit avoir déposé le MP3 avant de valider.
+    if (action === 'ajoute') {
+      const tracks = await music.loadLibrary(interaction.client, { force: true });
+      if (music.searchTracks(tracks, title, 1).length === 0) {
+        await interaction.reply({
+          content: `Dépose d'abord le MP3 de **${title}** dans <#${music.MUSIC_CHANNEL_ID}>, puis clique à nouveau sur « Ajouté ».`,
+          flags: MessageFlags.Ephemeral,
+          allowedMentions: { parse: [] }
+        });
+        return;
+      }
+    }
+
     await interaction.deferUpdate();
 
     if (action === 'accepter') {
