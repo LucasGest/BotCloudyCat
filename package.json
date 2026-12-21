@@ -1,7 +1,7 @@
 {
-  "name": "les-cacahuetes-bot",
+  "name": "cloudycat-bot",
   "version": "1.0.0",
-  "description": "Bot Discord construit avec discord.js",
+  "description": "Bot Discord du serveur CloudyCat (discord.js)",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
