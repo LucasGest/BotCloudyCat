@@ -25,9 +25,24 @@ function invalidateLibrary() {
   library = { tracks: [], loadedAt: 0 };
 }
 
-// « Mon_Titre-final.mp3 » -> « Mon Titre-final »
+// Mentions ajoutées par YouTube et les convertisseurs, retirées du titre affiché.
+// Seulement en fin de titre, pour garder « Video Games » ou « Madonna - Music ».
+const TRAILING_NOISE = /(?:\s+(?:official|officiel(?:le)?|lyrics?|paroles|music|musique|vid[ée]o|clip|audio|visuali[sz]er|hd|hq|4k|remastered))+$/i;
+
+function tidy(text) {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+// « Artiste_-_Titre_feat._X_OFFICIAL_LYRIC_VIDEO.mp3 » -> « Artiste - Titre »
 function titleFromFilename(filename) {
-  return filename.replace(AUDIO_FILE, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim() || filename;
+  const base = tidy(filename.replace(AUDIO_FILE, '').replace(/_/g, ' '));
+  let clean = tidy(base
+    .replace(/[([][^)\]]*[)\]]/g, ' ') // (feat. X), [Official Video]
+    .replace(/\s(?:feat|ft)\.?\s.*?(?=\s-\s|$)/gi, ' '));
+  const withoutNoise = tidy(clean.replace(TRAILING_NOISE, ''));
+  if (withoutNoise && !/-$/.test(withoutNoise)) clean = withoutNoise;
+  clean = clean.replace(/^[\s-]+|[\s-]+$/g, '').trim();
+  return clean || base || filename;
 }
 
 function normalize(text) {

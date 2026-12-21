@@ -269,6 +269,11 @@ function jsFiles(dir) {
     const music = require('../src/utils/music');
     assert.strictEqual(music.titleFromFilename('Ninho_-_Jefe.mp3'), 'Ninho - Jefe');
     assert.strictEqual(music.titleFromFilename('son.FLAC'), 'son');
+    assert.strictEqual(music.titleFromFilename('John_Michael_Howell_-_Missing_Piece_feat._Davide_Dalmonte_OFFICIAL_LYRIC_VIDEO.mp3'), 'John Michael Howell - Missing Piece');
+    assert.strictEqual(music.titleFromFilename('The Weeknd - Die For You (Official Audio).mp3'), 'The Weeknd - Die For You');
+    assert.strictEqual(music.titleFromFilename('Artiste ft. X - Titre.mp3'), 'Artiste - Titre');
+    assert.strictEqual(music.titleFromFilename('Video Games.mp3'), 'Video Games');
+    assert.strictEqual(music.titleFromFilename('Madonna - Music.mp3'), 'Madonna - Music');
 
     const { Collection } = require('discord.js');
     const msg = (authorId, staff, files) => ({
