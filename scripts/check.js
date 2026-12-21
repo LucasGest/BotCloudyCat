@@ -192,6 +192,33 @@ function jsFiles(dir) {
     assert.strictEqual(sent.length, 0, 'aucune connexion vocale ne doit partir après un refus');
   });
 
+  await check('/vocal : lecture aléatoire automatique de la bibliothèque', async () => {
+    const vocal = require('../src/commands/general/vocal');
+    const music = require('../src/utils/music');
+    const real = { loadLibrary: music.loadLibrary, enqueue: music.enqueue, getSession: music.getSession };
+    const { guild, channel, member } = fakeVoiceGuild();
+    const i = fakeInteraction(guild, member('lucas'));
+    const queued = [];
+    try {
+      music.enqueue = async (client, connection, tracks, options) => { queued.push({ tracks, options }); return 0; };
+      music.getSession = () => null;
+      music.loadLibrary = async () => [{ id: '1', title: 'PLK - Demain' }, { id: '2', title: '4h du mat.' }];
+      assert.match(await vocal.autoPlay(i, channel('a'), {}), /aléatoire de 2 morceau/, 'bibliothèque lancée');
+      assert.strictEqual(queued[0].tracks.length, 2);
+      assert.strictEqual(queued[0].options.replace, true);
+
+      assert.strictEqual(await vocal.autoPlay(i, channel('muet', { canJoin: false }), {}), null, 'pas de lecture sans droit de parler');
+      music.loadLibrary = async () => [];
+      assert.strictEqual(await vocal.autoPlay(i, channel('a'), {}), null, 'bibliothèque vide');
+      music.loadLibrary = async () => [{ id: '1', title: 'x' }];
+      music.getSession = () => ({ current: { title: 'en cours' } });
+      assert.strictEqual(await vocal.autoPlay(i, channel('a'), {}), null, 'ne coupe pas la musique en cours');
+      assert.strictEqual(queued.length, 1, 'une seule mise en file');
+    } finally {
+      Object.assign(music, real);
+    }
+  });
+
   await check('/quitter : membres du même salon ou staff, départ envoyé à Discord', async () => {
     const quitter = require('../src/commands/general/quitter');
     const { guild, channel, member, sent } = fakeVoiceGuild();
