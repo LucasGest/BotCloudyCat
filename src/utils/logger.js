@@ -15,11 +15,13 @@ const rawConsole = { log: console.log.bind(console), warn: console.warn.bind(con
 // Copie des logs vers un salon d'un autre serveur (le serveur privé de suivi),
 // par webhook : le bot n'a pas besoin d'en être membre.
 const WEBHOOK_PATTERN = /^https:\/\/(?:discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/;
-const webhookUrl = WEBHOOK_PATTERN.test(config.logWebhookUrl || '') ? config.logWebhookUrl : null;
-
-if (config.logWebhookUrl && !webhookUrl) {
-  rawConsole.warn('[logger] LOG_WEBHOOK_URL ignorée : ce n\'est pas une adresse de webhook Discord.');
-}
+// Tolère un copier-coller approximatif : espaces, guillemets, nom de la variable recollé devant.
+const cleanedWebhookUrl = (config.logWebhookUrl || '')
+  .trim()
+  .replace(/^LOG_WEBHOOK_URL=/, '')
+  .replace(/^["']|["']$/g, '')
+  .trim();
+const webhookUrl = WEBHOOK_PATTERN.test(cleanedWebhookUrl) ? cleanedWebhookUrl : null;
 
 async function sendToWebhook(content) {
   if (!webhookUrl) {
@@ -52,7 +54,8 @@ function redact(text) {
     config.henrikApiKey,
     config.twitch.clientId,
     config.twitch.clientSecret,
-    config.logWebhookUrl
+    config.logWebhookUrl,
+    webhookUrl
   ].filter(Boolean);
 
   return secrets.reduce((result, secret) => result.split(secret).join('[masqué]'), text);
@@ -80,6 +83,11 @@ for (const level of ['log', 'warn', 'error']) {
     rawConsole[level](...args);
     captureConsoleLine(args);
   };
+}
+
+// Après la redirection de la console : l'avertissement part aussi dans le salon de logs.
+if (config.logWebhookUrl && !webhookUrl) {
+  console.warn('⚠️ LOG_WEBHOOK_URL ignorée : ce n\'est pas une adresse de webhook Discord (elle doit commencer par https://discord.com/api/webhooks/).');
 }
 
 // Regroupe les lignes pour rester dans les limites de débit de Discord. Tout ce
