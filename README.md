@@ -78,6 +78,14 @@ Ensuite, placer le rôle du bot **sous les rôles staff** et **au-dessus des rô
 - **Anti-abus économique** : plafonds journaliers (daily, customs, défis à 150 🐾/jour), plafond anti-AFK en vocal.
 - **Stabilité** : chaque commande et chaque event est protégé par un `try/catch` ; les erreurs vont dans la console et dans le salon de logs.
 
+## Vérifications automatiques
+
+`npm test` vérifie, sans se connecter à Discord ni à Firebase : la syntaxe de tous les fichiers, que chaque commande et chaque event se charge (sans doublon), les niveaux d'XP, la traduction des rangs Valorant, le tirage des défis, l'heure de Paris des entraînements (changements d'heure compris), la détection des jeux, les couleurs de la charte, et l'absence de secret dans le code.
+
+- **Avant chaque commit** : le hook `.githooks/pre-commit` bloque l'envoi d'un token ou d'une clé (activé par `npm install`).
+- **À chaque push** : GitHub Actions lance `npm test` (`.github/workflows/ci.yml`).
+- **Render** : régler *Settings → Auto-Deploy* sur **After CI Checks Pass** pour qu'une version qui échoue ne soit jamais mise en ligne.
+
 ## Intents
 
 `Guilds`, `GuildMembers`, `GuildMessages`, `MessageContent` (XP et gains par message), `GuildVoiceStates` (vocal), `GuildPresences` (détection des jeux). Les trois intents privilégiés sont à activer dans **Bot → Privileged Gateway Intents**.
