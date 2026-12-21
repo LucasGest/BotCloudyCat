@@ -16,11 +16,8 @@ const rawConsole = { log: console.log.bind(console), warn: console.warn.bind(con
 // par webhook : le bot n'a pas besoin d'en être membre.
 const WEBHOOK_PATTERN = /^https:\/\/(?:discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 // Tolère un copier-coller approximatif : espaces, guillemets, nom de la variable recollé devant.
-const cleanedWebhookUrl = (config.logWebhookUrl || '')
-  .trim()
-  .replace(/^LOG_WEBHOOK_URL=/, '')
-  .replace(/^["']|["']$/g, '')
-  .trim();
+const stripQuotes = (value) => value.trim().replace(/^["']|["']$/g, '').trim();
+const cleanedWebhookUrl = stripQuotes(stripQuotes(config.logWebhookUrl || '').replace(/^LOG_WEBHOOK_URL=/, ''));
 const webhookUrl = WEBHOOK_PATTERN.test(cleanedWebhookUrl) ? cleanedWebhookUrl : null;
 
 async function sendToWebhook(content) {
