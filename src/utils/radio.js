@@ -46,14 +46,17 @@ function startStream(station) {
     '-i', station.url,
     '-vn', '-af', 'volume=0.7',
     '-c:a', 'libopus', '-b:a', '96k', '-ar', '48000', '-ac', '2',
-    '-f', 'ogg', '-loglevel', 'error', 'pipe:1'
+    '-f', 'ogg', '-loglevel', 'warning', 'pipe:1'
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
 
   let errors = '';
-  ffmpeg.stderr.on('data', (chunk) => { errors = (errors + chunk).slice(-500); });
+  ffmpeg.stderr.on('data', (chunk) => {
+    errors = (errors + chunk).slice(-500);
+    console.warn(`Radio ${station.name} (ffmpeg) : ${String(chunk).trim().slice(0, 300)}`);
+  });
   ffmpeg.on('error', (error) => console.error(`Radio : ffmpeg n'a pas démarré (${error.message}).`));
-  ffmpeg.on('close', (code) => {
-    if (code && errors) console.error(`Radio ${station.name} : ffmpeg arrêté (${code}) ${errors.trim()}`);
+  ffmpeg.on('close', (code, signal) => {
+    if (signal !== 'SIGKILL') console.log(`Radio ${station.name} : ffmpeg terminé (code ${code}${errors ? `, ${errors.trim().slice(-200)}` : ''}).`);
   });
 
   return { ffmpeg, resource: createAudioResource(ffmpeg.stdout, { inputType: StreamType.OggOpus }) };
@@ -67,6 +70,7 @@ function stopRadio(guildId) {
   sessions.delete(guildId);
   session.player.stop(true);
   session.ffmpeg?.kill('SIGKILL');
+  session.connection?.off('stateChange', session.onConnection);
   return true;
 }
 
@@ -86,6 +90,20 @@ function playRadio(connection, station) {
   };
 
   player.on(AudioPlayerStatus.Playing, () => { session.restarts = 0; });
+  // Suivi dans les logs : on voit si le son démarre vraiment, et sinon où ça bloque.
+  player.on('stateChange', (oldState, newState) => {
+    if (oldState.status !== newState.status) console.log(`Radio ${station.name} : lecteur ${oldState.status} -> ${newState.status}`);
+  });
+  session.onConnection = (oldState, newState) => {
+    if (oldState.status !== newState.status) console.log(`Radio ${station.name} : connexion vocale ${oldState.status} -> ${newState.status}`);
+  };
+  session.connection = connection;
+  connection.on('stateChange', session.onConnection);
+  setTimeout(() => {
+    if (session.stopped) return;
+    const seconds = Math.round((player.state.playbackDuration ?? 0) / 1000);
+    console.log(`Radio ${station.name} : après 15 s, lecteur ${player.state.status}, ${seconds} s envoyées, connexion ${connection.state.status}, ffmpeg ${session.ffmpeg?.exitCode ?? 'en cours'}.`);
+  }, 15000);
   player.on('error', (error) => console.error(`Radio ${station.name} : ${error.message}`));
   // Flux coupé sans qu'on l'ait demandé : on relance quelques fois avant d'abandonner.
   player.on(AudioPlayerStatus.Idle, () => {
