@@ -1,5 +1,6 @@
 const { EmbedBuilder } = require('discord.js');
 const { getLiveStreams } = require('./twitch');
+const { getDb } = require('./firebase');
 const { logError } = require('./logger');
 const config = require('../config');
 const { VIOLET } = require('./palette');
@@ -7,18 +8,59 @@ const { VIOLET } = require('./palette');
 const STREAMERS = ['biskar8', 'lucanemone'];
 const ANNOUNCE_CHANNEL_ID = '1555946540202336286';
 const CHECK_INTERVAL_MS = 3 * 60 * 1000; // 3 min : largement dans les limites de l'API Helix
+// Un live coupé puis relancé dans ce délai est le même live : pas de nouvelle annonce.
+const SAME_LIVE_GAP_MS = 20 * 60 * 1000;
+// En cas de panne Twitch, une alerte au début, puis une piqûre de rappel toutes les 6 h.
+const ALERT_EVERY_MS = 6 * 60 * 60 * 1000;
 
-// Pseudos actuellement considérés en live, pour ne pas reposter tant qu'ils
-// n'ont pas quitté puis repris leur stream. Repart à zéro à chaque redémarrage
-// du bot (un stream déjà en cours sera donc réannoncé une fois après un
-// redémarrage) : acceptable pour une fonctionnalité d'annonce, pas besoin de
-// persister ça en base.
-const currentlyLive = new Set();
+// Dernier live annoncé par chaîne : { id, lastSeen }. Gardé dans Firestore
+// (lives/annonces) pour qu'un redémarrage du bot pendant un live ne le réannonce
+// pas. Sans Firestore, en mémoire (perdu au redémarrage).
+const memoryState = {};
+const stateRef = () => getDb()?.collection('lives').doc('annonces');
+
+// Faut-il annoncer ce live ? Non s'il a déjà été annoncé (même identifiant
+// Twitch), ou si la chaîne était en live il y a peu (coupure puis relance).
+function isNewLive(previous, streamId, now) {
+  if (!previous) return true;
+  if (previous.id === streamId) return false;
+  return now - (previous.lastSeen || 0) > SAME_LIVE_GAP_MS;
+}
+
+// Réserve l'annonce avant de l'envoyer. La transaction empêche deux instances
+// du bot (pendant un redéploiement, l'ancienne et la nouvelle tournent un
+// instant ensemble) d'annoncer le même live.
+async function claim(login, streamId, now) {
+  const ref = stateRef();
+  if (!ref) {
+    const announce = isNewLive(memoryState[login], streamId, now);
+    memoryState[login] = { id: streamId, lastSeen: now };
+    return { announce, previous: null };
+  }
+  return getDb().runTransaction(async (tx) => {
+    const doc = await tx.get(ref);
+    const previous = doc.exists ? doc.data()[login] ?? null : null;
+    const announce = isNewLive(previous, streamId, now);
+    tx.set(ref, { [login]: { id: streamId, lastSeen: now } }, { merge: true });
+    return { announce, previous };
+  });
+}
+
+// L'envoi a échoué : on rend la place pour réessayer à la prochaine vérification.
+async function release(login, previous) {
+  const ref = stateRef();
+  if (!ref) {
+    delete memoryState[login];
+    return;
+  }
+  const { FieldValue } = require('firebase-admin/firestore');
+  await ref.set({ [login]: previous ?? FieldValue.delete() }, { merge: true });
+}
 
 async function announce(client, stream) {
   const channel = await client.channels.fetch(ANNOUNCE_CHANNEL_ID).catch(() => null);
   if (!channel?.isTextBased()) {
-    return;
+    throw new Error(`salon d'annonce ${ANNOUNCE_CHANNEL_ID} introuvable`);
   }
 
   const thumbnail = stream.thumbnail_url.replace('{width}', '440').replace('{height}', '248');
@@ -41,25 +83,54 @@ async function checkStreams(client) {
   }
 
   const streams = await getLiveStreams(STREAMERS);
-  const liveNow = new Set(streams.map((s) => s.user_login.toLowerCase()));
+  const now = Date.now();
 
   for (const stream of streams) {
-    if (!currentlyLive.has(stream.user_login.toLowerCase())) {
+    const login = stream.user_login.toLowerCase();
+    const { announce: isNew, previous } = await claim(login, stream.id, now);
+    if (!isNew) continue;
+    try {
       await announce(client, stream);
+      console.log(`📺 Live annoncé : ${stream.user_name} (${stream.id})`);
+    } catch (error) {
+      await release(login, previous).catch(() => {});
+      throw error;
     }
   }
+}
 
-  currentlyLive.clear();
-  for (const login of liveNow) {
-    currentlyLive.add(login);
+// Panne de Twitch ou des identifiants : signalée dans le salon de logs dès la
+// première erreur, rappelée toutes les 6 h, et le retour à la normale est
+// signalé aussi. Sans ça, les annonces pourraient s'arrêter des semaines sans
+// que personne ne le remarque.
+let failingSince = null;
+let lastAlertAt = 0;
+
+async function runCheck(client) {
+  try {
+    await checkStreams(client);
+    if (failingSince) {
+      console.log(`✅ Lives Twitch : vérifications rétablies (en panne depuis <t:${Math.floor(failingSince / 1000)}:R>).`);
+      failingSince = null;
+    }
+  } catch (error) {
+    const now = Date.now();
+    failingSince ??= now;
+    if (now - lastAlertAt >= ALERT_EVERY_MS) {
+      lastAlertAt = now;
+      const since = failingSince === now ? '' : ` (en panne depuis <t:${Math.floor(failingSince / 1000)}:R>, les lives ne sont plus annoncés)`;
+      await logError(`Lives Twitch${since}`, error);
+    }
   }
 }
 
 function startLiveAnnounceScheduler(client) {
-  checkStreams(client).catch((error) => logError('Lives Twitch (démarrage)', error));
-  setInterval(() => {
-    checkStreams(client).catch((error) => logError('Lives Twitch', error));
-  }, CHECK_INTERVAL_MS);
+  if (!config.twitch.clientId || !config.twitch.clientSecret) {
+    console.warn('TWITCH_CLIENT_ID ou TWITCH_CLIENT_SECRET manquant : les lives Twitch ne sont pas annoncés.');
+    return;
+  }
+  runCheck(client);
+  setInterval(() => runCheck(client), CHECK_INTERVAL_MS);
 }
 
-module.exports = { startLiveAnnounceScheduler };
+module.exports = { startLiveAnnounceScheduler, isNewLive, SAME_LIVE_GAP_MS };

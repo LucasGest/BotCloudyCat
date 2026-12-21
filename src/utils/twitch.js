@@ -18,7 +18,7 @@ async function getAppAccessToken() {
 
   const res = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(8000) });
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+    throw new Error(`jeton Twitch refusé (HTTP ${res.status}) : vérifier TWITCH_CLIENT_ID et TWITCH_CLIENT_SECRET`);
   }
 
   const json = await res.json();
@@ -34,19 +34,26 @@ async function getLiveStreams(usernames) {
     return [];
   }
 
-  const token = await getAppAccessToken();
   const url = new URL('https://api.twitch.tv/helix/streams');
   for (const username of usernames) {
     url.searchParams.append('user_login', username);
   }
 
-  const res = await fetch(url, {
-    headers: { 'Client-Id': config.twitch.clientId, Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(8000)
-  });
+  const request = async () =>
+    fetch(url, {
+      headers: { 'Client-Id': config.twitch.clientId, Authorization: `Bearer ${await getAppAccessToken()}` },
+      signal: AbortSignal.timeout(8000)
+    });
+
+  let res = await request();
+  // Jeton révoqué ou expiré avant la date prévue : on en redemande un tout de suite.
+  if (res.status === 401) {
+    cachedToken = null;
+    res = await request();
+  }
 
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+    throw new Error(`Twitch a répondu HTTP ${res.status}`);
   }
 
   const json = await res.json();

@@ -120,6 +120,15 @@ function jsFiles(dir) {
     assert(resolveGame('x'.repeat(300)).roleName.length <= 100, 'nom de rôle trop long pour Discord');
   });
 
+  await check('Lives Twitch : jamais deux annonces pour le même live', () => {
+    const { isNewLive, SAME_LIVE_GAP_MS } = require('../src/utils/liveAnnounce');
+    const now = Date.now();
+    assert.strictEqual(isNewLive(null, '1', now), true, 'premier live de la chaîne');
+    assert.strictEqual(isNewLive({ id: '1', lastSeen: now - 5 * 3600e3 }, '1', now), false, 'même live après un redémarrage du bot');
+    assert.strictEqual(isNewLive({ id: '1', lastSeen: now - 5 * 60e3 }, '2', now), false, 'live coupé puis relancé quelques minutes après');
+    assert.strictEqual(isNewLive({ id: '1', lastSeen: now - SAME_LIVE_GAP_MS - 60e3 }, '2', now), true, 'nouveau live plus tard');
+  });
+
   await check('Couleurs de la charte', () => {
     const palette = require('../src/utils/palette');
     for (const [name, c] of Object.entries(palette)) assert(Number.isInteger(c) && c >= 0 && c <= 0xffffff, `${name} n'est pas une couleur valide`);
