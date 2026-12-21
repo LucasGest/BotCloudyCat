@@ -11,6 +11,8 @@ const src = path.join(root, 'src');
 // Valeurs factices : config.js refuse de se charger sans elles. Les vraies (fichier .env) ne sont jamais lues ici.
 process.env.DOTENV_CONFIG_PATH = path.join(root, 'aucun-fichier.env');
 for (const k of ['DISCORD_TOKEN', 'DISCORD_CLIENT_ID', 'DISCORD_GUILD_ID']) process.env[k] = 'test';
+process.env.STAFF_ROLE_IDS = 'role-staff';
+for (const k of ['LOG_CHANNEL_ID', 'LOG_WEBHOOK_URL']) delete process.env[k];
 for (const k of ['FIREBASE_PROJECT_ID', 'FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY', 'TWITCH_CLIENT_ID', 'TWITCH_CLIENT_SECRET', 'HENRIKDEV_API_KEY']) delete process.env[k];
 
 let failed = 0;
@@ -127,6 +129,140 @@ function jsFiles(dir) {
     assert.strictEqual(isNewLive({ id: '1', lastSeen: now - 5 * 3600e3 }, '1', now), false, 'même live après un redémarrage du bot');
     assert.strictEqual(isNewLive({ id: '1', lastSeen: now - 5 * 60e3 }, '2', now), false, 'live coupé puis relancé quelques minutes après');
     assert.strictEqual(isNewLive({ id: '1', lastSeen: now - SAME_LIVE_GAP_MS - 60e3 }, '2', now), true, 'nouveau live plus tard');
+  });
+
+  // Faux serveur pour les commandes vocales : aucune connexion à Discord.
+  const { Collection } = require('discord.js');
+  function fakeVoiceGuild() {
+    const sent = []; // messages « rejoindre / quitter le vocal » envoyés à Discord
+    const guild = {
+      id: `serveur-${Math.random()}`,
+      voiceAdapterCreator: () => ({ sendPayload: (payload) => { sent.push(payload.d.channel_id); return true; }, destroy() {} }),
+      members: { me: null },
+      sent
+    };
+    const channel = (id, { canJoin = true } = {}) => ({
+      id, members: new Collection(), toString: () => `#${id}`,
+      permissionsFor: () => ({ has: () => canJoin })
+    });
+    const member = (id, { bot = false, staff = false } = {}) => {
+      const m = { id, user: { bot }, roles: { cache: new Collection(staff ? [['role-staff', { id: 'role-staff' }]] : []) }, voice: { channel: null, channelId: null } };
+      m.moveTo = (ch) => {
+        m.voice.channel?.members.delete(id);
+        m.voice.channel = ch; m.voice.channelId = ch?.id ?? null;
+        ch?.members.set(id, m);
+      };
+      return m;
+    };
+    guild.members.me = member('bot', { bot: true });
+    return { guild, channel, member, sent };
+  }
+  function fakeInteraction(guild, member) {
+    const answers = [];
+    const answer = async (o) => answers.push({ text: typeof o === 'string' ? o : o.content, private: Boolean(o.flags) });
+    return { guild, member, user: member.user, answers, reply: answer, editReply: answer, deferReply: async () => {} };
+  }
+
+  await check('/vocal : refus clairs (pas en vocal, déjà là, salon occupé, sans permission)', async () => {
+    const vocal = require('../src/commands/general/vocal');
+    const { guild, channel, member, sent } = fakeVoiceGuild();
+    const lucas = member('lucas');
+    const a = channel('a'), b = channel('b'), ferme = channel('ferme', { canJoin: false });
+
+    let i = fakeInteraction(guild, lucas);
+    await vocal.execute(i);
+    assert.match(i.answers[0].text, /Rejoins d'abord/, 'membre hors vocal');
+
+    lucas.moveTo(a); guild.members.me.moveTo(a);
+    i = fakeInteraction(guild, lucas);
+    await vocal.execute(i);
+    assert.match(i.answers[0].text, /déjà dans #a/, 'bot déjà dans le salon');
+
+    member('autre').moveTo(a); lucas.moveTo(b);
+    i = fakeInteraction(guild, lucas);
+    await vocal.execute(i);
+    assert.match(i.answers[0].text, /avec d'autres membres/, 'ne quitte pas un salon occupé pour un non-staff');
+
+    guild.members.me.moveTo(null); lucas.moveTo(ferme);
+    i = fakeInteraction(guild, lucas);
+    await vocal.execute(i);
+    assert.match(i.answers[0].text, /pas la permission/, 'salon interdit au bot');
+
+    assert(i.answers.every((x) => x.private), 'les refus doivent être visibles seulement par l\'auteur');
+    assert.strictEqual(sent.length, 0, 'aucune connexion vocale ne doit partir après un refus');
+  });
+
+  await check('/quitter : membres du même salon ou staff, départ envoyé à Discord', async () => {
+    const quitter = require('../src/commands/general/quitter');
+    const { guild, channel, member, sent } = fakeVoiceGuild();
+    const a = channel('a'), b = channel('b');
+    const lucas = member('lucas'), modo = member('modo', { staff: true });
+
+    let i = fakeInteraction(guild, lucas);
+    await quitter.execute(i);
+    assert.match(i.answers[0].text, /aucun salon vocal/, 'bot hors vocal');
+
+    guild.members.me.moveTo(a); lucas.moveTo(b);
+    i = fakeInteraction(guild, lucas);
+    await quitter.execute(i);
+    assert.match(i.answers[0].text, /Rejoins #a/, 'membre d\'un autre salon refusé');
+    assert.strictEqual(sent.length, 0, 'aucun départ après un refus');
+
+    lucas.moveTo(a);
+    i = fakeInteraction(guild, lucas);
+    await quitter.execute(i);
+    assert.match(i.answers[0].text, /J'ai quitté #a/);
+    assert.strictEqual(sent.at(-1), null, 'le départ du salon doit être envoyé à Discord');
+
+    sent.length = 0; modo.moveTo(b);
+    i = fakeInteraction(guild, modo);
+    await quitter.execute(i);
+    assert.match(i.answers[0].text, /J'ai quitté/, 'le staff peut faire partir le bot de n\'importe où');
+    assert.strictEqual(sent.at(-1), null);
+  });
+
+  await check('Vocal : départ automatique après une minute seul', async () => {
+    const { checkAlone, ALONE_DELAY_MS } = require('../src/utils/voiceAutoLeave');
+    const { guild, channel, member, sent } = fakeVoiceGuild();
+    const a = channel('a');
+    const lucas = member('lucas');
+    member('autre-bot', { bot: true }).moveTo(a);
+
+    // Minuteries capturées pour ne pas attendre une vraie minute.
+    const timers = [];
+    const realSetTimeout = global.setTimeout, realClearTimeout = global.clearTimeout, realLog = console.log;
+    global.setTimeout = (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; };
+    global.clearTimeout = (t) => { if (t) t.cleared = true; };
+    console.log = () => {};
+    try {
+      guild.members.me.moveTo(a); lucas.moveTo(a);
+      checkAlone(guild);
+      assert.strictEqual(timers.length, 0, 'pas de départ prévu quand un membre est là');
+
+      lucas.moveTo(null);
+      checkAlone(guild);
+      checkAlone(guild);
+      assert.strictEqual(timers.length, 1, 'un seul départ prévu, même après plusieurs changements');
+      assert.strictEqual(timers[0].ms, ALONE_DELAY_MS);
+      assert.strictEqual(ALONE_DELAY_MS, 60e3, 'le délai annoncé est d\'une minute');
+
+      lucas.moveTo(a);
+      checkAlone(guild);
+      assert(timers[0].cleared, 'le départ est annulé si quelqu\'un revient');
+
+      lucas.moveTo(null);
+      checkAlone(guild);
+      lucas.moveTo(a);
+      timers.at(-1).fn();
+      assert.strictEqual(sent.length, 0, 'ne part pas si quelqu\'un est revenu juste avant la fin');
+
+      lucas.moveTo(null);
+      checkAlone(guild);
+      timers.at(-1).fn();
+      assert.strictEqual(sent.at(-1), null, 'seul depuis une minute : le bot doit partir (les autres bots ne comptent pas)');
+    } finally {
+      global.setTimeout = realSetTimeout; global.clearTimeout = realClearTimeout; console.log = realLog;
+    }
   });
 
   await check('Couleurs de la charte', () => {
