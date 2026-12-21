@@ -25,5 +25,9 @@
     "dotenv": "^16.4.5",
     "firebase-admin": "^14.5.0",
     "opusscript": "^0.0.8"
+  },
+  "allowScripts": {
+    "@firebase/util": false,
+    "protobufjs": false
   }
 }
