@@ -219,6 +219,22 @@ function jsFiles(dir) {
     }
   });
 
+  await check('Miaulements d\'arrivée et de départ lisibles par Discord', async () => {
+    const fs = require('fs');
+    const { createAudioResource, StreamType } = require('@discordjs/voice');
+    const { meow, SOUNDS } = require('../src/utils/meow');
+    for (const [kind, file] of Object.entries(SOUNDS)) {
+      assert(fs.existsSync(file), `son manquant : ${kind}`);
+      const packets = await new Promise((resolve, reject) => {
+        const stream = createAudioResource(fs.createReadStream(file), { inputType: StreamType.OggOpus }).playStream;
+        let n = 0;
+        stream.on('data', () => n++).on('end', () => resolve(n)).on('error', reject);
+      });
+      assert(packets > 10 && packets < 250, `${kind} : ${packets} paquets de 20 ms, il faut un son court (0,2 à 5 s)`);
+    }
+    assert.strictEqual(await meow(null, 'arrivee'), false, 'sans connexion : rien, sans erreur');
+  });
+
   await check('/quitter : membres du même salon ou staff, départ envoyé à Discord', async () => {
     const quitter = require('../src/commands/general/quitter');
     const { guild, channel, member, sent } = fakeVoiceGuild();

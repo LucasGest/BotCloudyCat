@@ -205,7 +205,10 @@ async function playNext(client, session) {
 function ensureSession(client, connection) {
   const guildId = connection.joinConfig.guildId;
   const existing = sessions.get(guildId);
-  if (existing && existing.connection === connection) return existing;
+  if (existing && existing.connection === connection) {
+    connection.subscribe(existing.player); // un miaulement a pu prendre la main entre-temps
+    return existing;
+  }
   if (existing) stopMusic(guildId);
 
   const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });

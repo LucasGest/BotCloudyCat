@@ -2,6 +2,7 @@ const { SlashCommandBuilder, MessageFlags, PermissionFlagsBits } = require('disc
 const { logError } = require('../../utils/logger');
 const { joinRefusal, connectTo } = require('../../utils/voiceJoin');
 const music = require('../../utils/music');
+const { meow } = require('../../utils/meow');
 
 // Lecture automatique : toute la bibliothèque en aléatoire dès l'arrivée du bot.
 async function autoPlay(interaction, target, connection) {
@@ -42,6 +43,7 @@ module.exports = {
 
     try {
       const connection = await connectTo(target);
+      if (!music.getSession(interaction.guild.id)?.current) await meow(connection, 'arrivee');
       const playing = await autoPlay(interaction, target, connection);
       const help = playing ? `${playing}\n\`/musique stop\` pour couper, /quitter pour me faire partir.` : 'Utilise /quitter pour me faire partir.';
       await interaction.editReply({ content: `Je suis dans ${target}. ${help}`, allowedMentions: { parse: [] } });

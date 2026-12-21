@@ -1,7 +1,9 @@
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
-const { getVoiceConnection } = require('@discordjs/voice');
+const { getVoiceConnection, VoiceConnectionStatus } = require('@discordjs/voice');
 const { isStaffMember } = require('../../utils/permissions');
 const { leaveVoice } = require('../../utils/voiceAutoLeave');
+const { stopMusic } = require('../../utils/music');
+const { meow } = require('../../utils/meow');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -23,7 +25,14 @@ module.exports = {
       return;
     }
 
-    leaveVoice(interaction.guild);
     await interaction.reply({ content: current ? `J'ai quitté ${current}.` : 'J\'ai quitté le salon vocal.', allowedMentions: { parse: [] } });
+
+    // Miaulement d'au revoir, seulement ici (pas lors du départ automatique, où personne ne l'entendrait).
+    const connection = getVoiceConnection(interaction.guild.id);
+    if (connection?.state.status === VoiceConnectionStatus.Ready) {
+      stopMusic(interaction.guild.id);
+      await meow(connection, 'depart');
+    }
+    leaveVoice(interaction.guild);
   }
 };
