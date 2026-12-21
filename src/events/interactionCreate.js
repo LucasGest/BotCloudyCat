@@ -41,6 +41,13 @@ module.exports = {
       return;
     }
 
+    // Suggestions pendant la frappe (ex : titres de /musique jouer). Pas de réponse d'erreur possible ici.
+    if (interaction.isAutocomplete()) {
+      const command = interaction.client.commands.get(interaction.commandName);
+      await command?.autocomplete?.(interaction).catch((error) => logError(`Suggestions /${interaction.commandName}`, error));
+      return;
+    }
+
     try {
       if (interaction.isChatInputCommand()) {
         // console.log : la ligne part aussi dans le salon de logs (voir logger.js).

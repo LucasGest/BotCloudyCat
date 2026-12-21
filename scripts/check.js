@@ -265,43 +265,67 @@ function jsFiles(dir) {
     }
   });
 
-  await check('Radio : stations valides', () => {
-    const { STATIONS } = require('../src/utils/radio');
-    assert(STATIONS.length > 0 && STATIONS.length <= 25, 'Discord accepte 25 choix au maximum');
-    assert.strictEqual(new Set(STATIONS.map((s) => s.key)).size, STATIONS.length, 'deux stations ont la même clé');
-    for (const s of STATIONS) {
-      assert(/^https:\/\//.test(s.url), `${s.name} : adresse non sécurisée`);
-      assert(`${s.name} (${s.description})`.length <= 100, `${s.name} : nom trop long pour Discord`);
-    }
+  await check('Musique : bibliothèque (titres, recherche, staff seulement, aléatoire)', () => {
+    const music = require('../src/utils/music');
+    assert.strictEqual(music.titleFromFilename('Ninho_-_Jefe.mp3'), 'Ninho - Jefe');
+    assert.strictEqual(music.titleFromFilename('son.FLAC'), 'son');
+
+    const { Collection } = require('discord.js');
+    const msg = (authorId, staff, files) => ({
+      id: `m-${authorId}`, client: { user: { id: 'bot' } }, author: { id: authorId, bot: authorId === 'bot' },
+      member: { roles: { cache: new Collection(staff ? [['role-staff', { id: 'role-staff' }]] : []) } },
+      attachments: new Collection(files.map((name, i) => [`a${i}`, { id: `a${i}`, name, size: 1000 }]))
+    });
+    assert.strictEqual(music.tracksFromMessage(msg('modo', true, ['a.mp3', 'image.png'])).length, 1, 'seuls les fichiers audio comptent');
+    assert.strictEqual(music.tracksFromMessage(msg('membre', false, ['a.mp3'])).length, 0, 'un fichier posté par un non-staff est ignoré');
+    assert.strictEqual(music.tracksFromMessage(msg('bot', false, ['a.mp3'])).length, 1, 'les demandes acceptées (postées par le bot) comptent');
+
+    const tracks = ['Été indien', 'Jefe', 'Bande organisée'].map((title, i) => ({ id: String(i), title }));
+    assert.deepStrictEqual(music.searchTracks(tracks, 'ete').map((t) => t.title), ['Été indien'], 'recherche sans accents');
+    assert.deepStrictEqual(music.searchTracks(tracks, 'BANDE org').map((t) => t.title), ['Bande organisée'], 'recherche sans majuscules, plusieurs mots');
+    const mixed = music.shuffle(tracks);
+    assert.deepStrictEqual([...mixed].sort((a, b) => a.id - b.id), tracks, 'le mélange garde tous les morceaux');
     assert(require('@ffmpeg-installer/ffmpeg').path, 'ffmpeg introuvable');
   });
 
-  await check('/radio : refus clairs (hors vocal, salon muet, station inconnue, rien à arrêter)', async () => {
-    const radio = require('../src/commands/general/radio');
+  await check('/musique : refus clairs et propositions contrôlées', async () => {
+    const musique = require('../src/commands/general/musique');
     const { guild, channel, member, sent } = fakeVoiceGuild();
-    const muet = channel('muet', { canJoin: false });
+    guild.premiumTier = 0;
+    const a = channel('a'), b = channel('b');
     const lucas = member('lucas');
-    const withOptions = (i, sub, station) => Object.assign(i, { options: { getSubcommand: () => sub, getString: () => station } });
+    const run = async (sub, options = {}, who = lucas) => {
+      const i = fakeInteraction(guild, who);
+      i.options = { getSubcommand: () => sub, getString: (k) => options[k] ?? null, getAttachment: (k) => options[k] };
+      await musique.execute(i);
+      return i.answers[0];
+    };
 
-    let i = withOptions(fakeInteraction(guild, lucas), 'lancer', 'fip');
-    await radio.execute(i);
-    assert.match(i.answers[0].text, /Rejoins d'abord/, 'membre hors vocal');
+    assert.match((await run('stop')).text, /Aucune musique/);
+    assert.match((await run('suivant')).text, /Rien en cours/);
+    assert.match((await run('file')).text, /Rien en cours/);
 
-    lucas.moveTo(muet);
-    i = withOptions(fakeInteraction(guild, lucas), 'lancer', 'fip');
-    await radio.execute(i);
-    assert.match(i.answers[0].text, /permission de parler/, 'salon où le bot ne peut pas parler');
+    guild.members.me.moveTo(a); lucas.moveTo(b);
+    assert.match((await run('suivant')).text, /Rejoins #a/, 'passer un morceau depuis un autre salon');
 
-    i = withOptions(fakeInteraction(guild, lucas), 'lancer', 'inconnue');
-    await radio.execute(i);
-    assert.match(i.answers[0].text, /Station inconnue/);
-
-    i = withOptions(fakeInteraction(guild, lucas), 'stop');
-    await radio.execute(i);
-    assert.match(i.answers[0].text, /Aucune radio/, 'stop sans radio en cours');
-
-    assert(i.answers.every((x) => x.private), 'les refus doivent être visibles seulement par l\'auteur');
+    assert.match((await run('proposer', { fichier: { name: 'photo.png', size: 10 } })).text, /fichier audio/);
+    assert.match((await run('proposer', { fichier: { name: 'gros.mp3', size: 11 * 1024 * 1024 } })).text, /trop lourd : 10 Mo/);
     assert.strictEqual(sent.length, 0, 'aucune connexion vocale après un refus');
+
+    assert.match((await run('proposer', {})).text, /soit un fichier audio, soit un lien Spotify/, 'ni fichier ni lien');
+    assert.match((await run('proposer', { fichier: { name: 'a.mp3', size: 10 }, lien: 'https://open.spotify.com/track/25DOfzfpERYnUtEauoZgNA' })).text, /un seul des deux/);
+    assert.match((await run('proposer', { lien: 'https://open.spotify.com/album/59i6c9Y4NtR28gdkQ4Bg0S' })).text, /albums et playlists/, 'un album est refusé');
+    assert.match((await run('proposer', { lien: 'https://exemple.com/track/25DOfzfpERYnUtEauoZgNA' })).text, /lien d'un morceau Spotify/, 'un autre site est refusé');
+    assert.strictEqual(musique.spotifyTrackUrl('https://open.spotify.com/intl-fr/track/25DOfzfpERYnUtEauoZgNA?si=6935786e887a4f7'), 'https://open.spotify.com/track/25DOfzfpERYnUtEauoZgNA', 'lien partagé depuis l\'appli');
+    assert.strictEqual(musique.spotifyTrackUrl('https://open.spotify.com.pirate.io/track/25DOfzfpERYnUtEauoZgNA'), null, 'faux domaine refusé');
+
+    assert.strictEqual(musique.requestFilename('  Jefe / Ninho ', 'x.MP3'), 'Jefe Ninho.mp3', 'titre nettoyé, extension gardée');
+    assert.strictEqual(musique.requestFilename(null, 'son_perso.m4a'), 'son_perso.m4a');
+
+    const refus = fakeInteraction(guild, lucas);
+    Object.assign(refus, { customId: 'musique:accepter:123', message: { attachments: new Collection() } });
+    await musique.handleButton(refus, 'accepter');
+    assert.match(refus.answers[0].text, /Réservé au staff/, 'un non-staff ne peut pas valider une demande');
   });
 
   await check('Couleurs de la charte', () => {

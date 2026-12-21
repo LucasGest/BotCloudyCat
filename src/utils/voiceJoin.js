@@ -6,7 +6,7 @@ const { humansIn } = require('./voiceAutoLeave');
 const JOIN_TIMEOUT_MS = 15000;
 
 // Raison pour laquelle le bot ne peut pas rejoindre le salon de ce membre, ou null.
-// Règles communes à /vocal et /radio.
+// Règles communes à /vocal et /musique.
 function joinRefusal(interaction, { speak = false } = {}) {
   const target = interaction.member.voice.channel;
 
@@ -36,6 +36,16 @@ function joinRefusal(interaction, { speak = false } = {}) {
   return null;
 }
 
+// Raison pour laquelle ce membre ne peut pas piloter le bot en vocal (arrêter, passer), ou null.
+// Seuls les membres du salon où se trouve le bot, ou le staff, le peuvent.
+function controlRefusal(interaction, action) {
+  const current = interaction.guild.members.me.voice.channel;
+  if (current && interaction.member.voice.channelId !== current.id && !isStaffMember(interaction.member)) {
+    return `Rejoins ${current} pour ${action}.`;
+  }
+  return null;
+}
+
 // Connecte le bot au salon (ou garde la connexion s'il y est déjà) et attend qu'elle soit prête.
 async function connectTo(channel) {
   const existing = getVoiceConnection(channel.guild.id);
@@ -61,4 +71,4 @@ async function connectTo(channel) {
   return connection;
 }
 
-module.exports = { joinRefusal, connectTo };
+module.exports = { joinRefusal, controlRefusal, connectTo };
