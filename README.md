@@ -31,9 +31,11 @@ Bot Discord du serveur **CloudyCat** ☁️🐱 (ex-« Les Cacahuètes »), en [
 | `/lier-riot` | Lie ton compte Riot pour obtenir ton rôle de rang. |
 | `/mes-agents` | Gère la liste de tes agents débloqués. |
 | `/ping` | Latence du bot. |
+| `/quitter` | Fait partir le bot du salon vocal (membres du même salon ou staff). |
 | `/rank` | Niveau et XP d'un membre. |
 | `/solde` | Solde de pattes d'un membre. |
 | `/sondage` | Sondage rapide, jusqu'à 5 options. |
+| `/vocal` | Fait venir le bot dans ton salon vocal (en sourdine). |
 | `/ban`, `/kick`, `/timeout`, `/unmute`, `/warn`, `/clear` | Modération (staff). |
 | `/roles-jeux` | Publie le choix des rôles de jeux (staff). |
 | `/ticket-setup` | Publie le message d'ouverture de ticket (staff). |
