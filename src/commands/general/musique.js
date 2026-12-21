@@ -43,7 +43,7 @@ async function play(interaction) {
     ?? music.searchTracks(tracks, interaction.options.getString('titre'), 1)[0];
 
   if (!track) {
-    await interaction.editReply(`Aucun morceau trouvé. La liste est dans <#${music.MUSIC_CHANNEL_ID}>.`);
+    await interaction.editReply(`Aucun morceau trouvé. Tape le début du titre dans \`/musique jouer\` pour voir les suggestions.`);
     return;
   }
 
