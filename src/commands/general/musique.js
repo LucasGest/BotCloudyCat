@@ -103,12 +103,23 @@ function spotifyTrackUrl(link) {
   return match ? `https://open.spotify.com/track/${match[1]}` : null;
 }
 
-// Titre du morceau via l'oEmbed officiel de Spotify (aucun accès au son).
+// « Artiste - Titre » lu sur la page publique du morceau, comme les noms de la bibliothèque (aucun accès au son).
+function decodeHtml(text) {
+  return text.replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+}
+
+function titleFromSpotifyPage(html) {
+  const meta = (attr, name) => new RegExp(`<meta ${attr}="${name}" content="([^"]*)"`).exec(html)?.[1];
+  const title = meta('property', 'og:title');
+  if (!title) return null;
+  const artists = meta('name', 'music:musician_description');
+  return decodeHtml(artists ? `${artists} - ${title}` : title).slice(0, 90);
+}
+
 async function spotifyTitle(url) {
-  const response = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(url)}`);
-  if (!response.ok) return null;
-  const data = await response.json().catch(() => null);
-  return typeof data?.title === 'string' ? data.title.slice(0, 90) : null;
+  const response = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (CloudyBot)' } }).catch(() => null);
+  if (!response?.ok) return null;
+  return titleFromSpotifyPage(await response.text());
 }
 
 function cooldownRefusal(interaction) {
@@ -204,9 +215,11 @@ module.exports = {
     const title = /\*\*(.+?)\*\*/.exec(interaction.message.content)?.[1] ?? 'ce morceau';
 
     // Demande par lien : le bot n'a pas le son, le staff doit avoir déposé le MP3 avant de valider.
+    // « Artiste - Titre » : le fichier peut citer les artistes autrement, le titre seul suffit.
     if (action === 'ajoute') {
       const tracks = await music.loadLibrary(interaction.client, { force: true });
-      if (music.searchTracks(tracks, title, 1).length === 0) {
+      const songOnly = title.includes(' - ') ? title.slice(title.indexOf(' - ') + 3) : title;
+      if (music.searchTracks(tracks, title, 1).length === 0 && music.searchTracks(tracks, songOnly, 1).length === 0) {
         await interaction.reply({
           content: `Dépose d'abord le MP3 de **${title}** dans <#${music.MUSIC_CHANNEL_ID}>, puis clique à nouveau sur « Ajouté ».`,
           flags: MessageFlags.Ephemeral,
@@ -235,5 +248,6 @@ module.exports = {
   },
 
   // Exportés pour les tests.
-  spotifyTrackUrl
+  spotifyTrackUrl,
+  titleFromSpotifyPage
 };

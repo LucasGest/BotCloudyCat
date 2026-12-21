@@ -45,8 +45,13 @@ function titleFromFilename(filename) {
   return clean || base || filename;
 }
 
+// Sans accents, majuscules ni ponctuation : « Fly-day » et « Flyday », « 4h_du_mat. » et « 4h du mat » se retrouvent.
 function normalize(text) {
-  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function compact(text) {
+  return normalize(text).replace(/ /g, '');
 }
 
 // Morceaux d'un message : seulement les fichiers audio, postés par le staff ou par le bot (demandes acceptées).
@@ -87,7 +92,10 @@ async function loadLibrary(client, { force = false } = {}) {
 
 function searchTracks(tracks, query, limit = 25) {
   const words = normalize(query).split(/\s+/).filter(Boolean);
-  return tracks.filter((t) => words.every((w) => normalize(t.title).includes(w))).slice(0, limit);
+  return tracks.filter((t) => {
+    const title = compact(t.title);
+    return words.every((w) => title.includes(w));
+  }).slice(0, limit);
 }
 
 function shuffle(items) {

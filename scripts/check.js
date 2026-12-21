@@ -288,6 +288,9 @@ function jsFiles(dir) {
     const tracks = ['Été indien', 'Jefe', 'Bande organisée'].map((title, i) => ({ id: String(i), title }));
     assert.deepStrictEqual(music.searchTracks(tracks, 'ete').map((t) => t.title), ['Été indien'], 'recherche sans accents');
     assert.deepStrictEqual(music.searchTracks(tracks, 'BANDE org').map((t) => t.title), ['Bande organisée'], 'recherche sans majuscules, plusieurs mots');
+    const named = [{ id: 1, title: 'Yasuha - Flyday Chinatown' }, { id: 2, title: '4h du mat.' }];
+    assert.strictEqual(music.searchTracks(named, 'Fly-day Chinatown').length, 1, 'tirets et mots collés comme Spotify');
+    assert.strictEqual(music.searchTracks(named, '4h_du_mat.').length, 1, 'tirets bas et points ignorés');
     const mixed = music.shuffle(tracks);
     assert.deepStrictEqual([...mixed].sort((a, b) => a.id - b.id), tracks, 'le mélange garde tous les morceaux');
     assert(require('@ffmpeg-installer/ffmpeg').path, 'ffmpeg introuvable');
@@ -319,6 +322,8 @@ function jsFiles(dir) {
     assert.match((await run('proposer', { lien: 'https://exemple.com/track/25DOfzfpERYnUtEauoZgNA' })).text, /lien d'un morceau Spotify/, 'un autre site est refusé');
     assert.strictEqual(musique.spotifyTrackUrl('https://open.spotify.com/intl-fr/track/25DOfzfpERYnUtEauoZgNA?si=6935786e887a4f7'), 'https://open.spotify.com/track/25DOfzfpERYnUtEauoZgNA', 'lien partagé depuis l\'appli');
     assert.strictEqual(musique.spotifyTrackUrl('https://open.spotify.com.pirate.io/track/25DOfzfpERYnUtEauoZgNA'), null, 'faux domaine refusé');
+    assert.strictEqual(musique.titleFromSpotifyPage('<meta property="og:title" content="Die For You"/><meta name="music:musician_description" content="VALORANT, Grabbitz"/>'), 'VALORANT, Grabbitz - Die For You', 'titre au format de la bibliothèque');
+    assert.strictEqual(musique.titleFromSpotifyPage('<html></html>'), null);
 
 
     const refus = fakeInteraction(guild, lucas);
@@ -347,7 +352,8 @@ function jsFiles(dir) {
       assert.match(t.i.answers[0]?.text ?? '', /Dépose d'abord le MP3 de \*\*Die For You\*\*/, 'MP3 absent : la demande reste ouverte');
       assert.strictEqual(t.edits.length, 0, 'la demande ne doit pas être close');
 
-      t = ajout([{ id: '1', title: 'VALORANT - Die For You' }]);
+      t = ajout([{ id: '1', title: 'Grabbitz - Die For You' }]);
+      t.i.message.content = '🔗 <@123> voudrait **VALORANT, Grabbitz - Die For You**\nlien';
       await musique.handleButton(t.i, 'ajoute');
       assert.match(t.edits[0]?.content ?? '', /Acceptée par/, 'MP3 présent : la demande est validée');
     } finally {
