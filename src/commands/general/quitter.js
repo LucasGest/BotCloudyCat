@@ -1,6 +1,7 @@
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
-const { getVoiceConnection, joinVoiceChannel } = require('@discordjs/voice');
+const { getVoiceConnection } = require('@discordjs/voice');
 const { isStaffMember } = require('../../utils/permissions');
+const { leaveVoice } = require('../../utils/voiceAutoLeave');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -8,11 +9,9 @@ module.exports = {
     .setDescription('Fait partir le bot du salon vocal.'),
 
   async execute(interaction) {
-    const me = interaction.guild.members.me;
-    const current = me.voice.channel;
-    const connection = getVoiceConnection(interaction.guild.id);
+    const current = interaction.guild.members.me.voice.channel;
 
-    if (!current && !connection) {
+    if (!current && !getVoiceConnection(interaction.guild.id)) {
       await interaction.reply({ content: 'Je ne suis dans aucun salon vocal.', flags: MessageFlags.Ephemeral });
       return;
     }
@@ -24,19 +23,7 @@ module.exports = {
       return;
     }
 
-    if (connection) {
-      connection.destroy();
-    } else {
-      // Connexion perdue (redémarrage du bot) : Discord le montre encore dans le salon.
-      // Rejoindre puis repartir envoie le départ proprement, sans permission de modération.
-      joinVoiceChannel({
-        channelId: current.id,
-        guildId: interaction.guild.id,
-        adapterCreator: interaction.guild.voiceAdapterCreator,
-        selfDeaf: true
-      }).destroy();
-    }
-
+    leaveVoice(interaction.guild);
     await interaction.reply({ content: current ? `J'ai quitté ${current}.` : 'J\'ai quitté le salon vocal.', allowedMentions: { parse: [] } });
   }
 };

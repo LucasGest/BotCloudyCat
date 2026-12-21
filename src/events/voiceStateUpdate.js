@@ -2,6 +2,7 @@ const { Events } = require('discord.js');
 const { addCoins } = require('../utils/economy');
 const { logError } = require('../utils/logger');
 const { onVoiceStateUpdate } = require('../utils/voiceRanking');
+const { checkAlone } = require('../utils/voiceAutoLeave');
 
 const COINS_PER_MINUTE = 2;
 const MAX_SESSION_MINUTES = 180; // plafond anti-AFK toute la nuit
@@ -25,6 +26,9 @@ module.exports = {
   name: Events.VoiceStateUpdate,
   async execute(oldState, newState) {
     const member = newState.member ?? oldState.member;
+
+    // Avant le filtre des bots : le départ du dernier membre comme l'arrivée du bot comptent.
+    checkAlone(newState.guild);
 
     if (!member || member.user.bot) {
       return;

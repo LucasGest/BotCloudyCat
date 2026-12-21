@@ -2,12 +2,9 @@ const { SlashCommandBuilder, MessageFlags, PermissionFlagsBits } = require('disc
 const { joinVoiceChannel, getVoiceConnection, entersState, VoiceConnectionStatus } = require('@discordjs/voice');
 const { isStaffMember } = require('../../utils/permissions');
 const { logError } = require('../../utils/logger');
+const { humansIn } = require('../../utils/voiceAutoLeave');
 
 const JOIN_TIMEOUT_MS = 15000;
-
-function humansIn(channel) {
-  return channel ? channel.members.filter((member) => !member.user.bot).size : 0;
-}
 
 module.exports = {
   data: new SlashCommandBuilder()

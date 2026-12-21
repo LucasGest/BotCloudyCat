@@ -9,6 +9,7 @@ const { startBumpReminder } = require('../utils/bumpReminder');
 const { startGameActivity } = require('../utils/gameActivity');
 const { startVoiceRanking } = require('../utils/voiceRanking');
 const { seedVoiceSessions } = require('./voiceStateUpdate');
+const { checkAlone } = require('../utils/voiceAutoLeave');
 const { logError } = require('../utils/logger');
 const config = require('../config');
 
@@ -28,7 +29,11 @@ module.exports = {
     startGameActivity(client, config.guildId).catch((error) => logError('Détection des jeux (démarrage)', error));
     client.guilds
       .fetch(config.guildId)
-      .then((guild) => seedVoiceSessions(guild))
+      .then((guild) => {
+        seedVoiceSessions(guild);
+        // Resté seul dans un vocal après un redémarrage : il part au bout d'une minute.
+        checkAlone(guild);
+      })
       .catch((error) => logError('Sessions vocales (démarrage)', error));
     startVoiceRanking(client, config.guildId).catch((error) => logError('Classement vocal (démarrage)', error));
   }
