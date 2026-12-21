@@ -48,7 +48,7 @@ Node.js 18.17 ou plus récent.
 npm install
 ```
 
-Copie `.env.example` en `.env` et remplis-le : `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`, et en option `LOG_CHANNEL_ID`, `STAFF_ROLE_IDS`, les identifiants Firebase, `HENRIKDEV_API_KEY` (Valorant) et `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`. Une fonctionnalité dont la clé manque est simplement désactivée.
+Copie `.env.example` en `.env` et remplis-le : `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`, et en option `LOG_CHANNEL_ID`, `LOG_WEBHOOK_URL` (copie des logs dans un salon d'un autre serveur), `STAFF_ROLE_IDS`, les identifiants Firebase, `HENRIKDEV_API_KEY` (Valorant) et `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`. Une fonctionnalité dont la clé manque est simplement désactivée.
 
 `.env` et la clé Firebase (`*firebase-adminsdk*.json`) ne sont jamais commités (voir `.gitignore`).
 

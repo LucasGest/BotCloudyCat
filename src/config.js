@@ -18,6 +18,7 @@ module.exports = {
   port: process.env.PORT || 3000,
   // Tous optionnels : le bot fonctionne sans, juste avec moins de garde-fous.
   logChannelId: process.env.LOG_CHANNEL_ID || null,
+  logWebhookUrl: process.env.LOG_WEBHOOK_URL || null,
   staffRoleIds: (process.env.STAFF_ROLE_IDS || '')
     .split(',')
     .map((id) => id.trim())
