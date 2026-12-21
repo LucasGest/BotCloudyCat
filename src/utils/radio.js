@@ -1,5 +1,6 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
+const { Readable } = require('stream');
 const {
   createAudioPlayer, createAudioResource, AudioPlayerStatus, StreamType,
   NoSubscriberBehavior, VoiceConnectionStatus
@@ -22,8 +23,9 @@ const STATIONS = [
 
 const MAX_RESTARTS = 3; // relances automatiques d'affilée si le flux se coupe
 const RESTART_DELAY_MS = 5000;
+const STABLE_PLAY_MS = 30000; // écoute sans coupure au-delà de laquelle on repart de zéro relance
 
-const sessions = new Map(); // guildId -> { station, player, ffmpeg, restarts, stopped }
+const sessions = new Map(); // guildId -> { station, player, stream, restarts, stopped }
 
 function ffmpegPath() {
   const { path } = require('@ffmpeg-installer/ffmpeg');
@@ -38,28 +40,43 @@ function ffmpegPath() {
   return path;
 }
 
-// ffmpeg lit le flux MP3 et l'encode directement en Opus : rien à recoder côté Node.
+// Node télécharge le flux (HTTPS, redirections) et ffmpeg ne fait que convertir le MP3 en Opus.
+// Le ffmpeg embarqué est un binaire statique ancien : on ne lui confie pas le réseau.
 function startStream(station) {
   const ffmpeg = spawn(ffmpegPath(), [
-    '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5',
-    '-user_agent', 'CloudyBot',
-    '-i', station.url,
+    '-i', 'pipe:0',
     '-vn', '-af', 'volume=0.7',
     '-c:a', 'libopus', '-b:a', '96k', '-ar', '48000', '-ac', '2',
     '-f', 'ogg', '-loglevel', 'warning', 'pipe:1'
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { stdio: ['pipe', 'pipe', 'pipe'] });
 
+  const download = new AbortController();
   let errors = '';
   ffmpeg.stderr.on('data', (chunk) => {
     errors = (errors + chunk).slice(-500);
     console.warn(`Radio ${station.name} (ffmpeg) : ${String(chunk).trim().slice(0, 300)}`);
   });
+  ffmpeg.stdin.on('error', () => {}); // ffmpeg arrêté pendant l'écriture : géré par 'close'
   ffmpeg.on('error', (error) => console.error(`Radio : ffmpeg n'a pas démarré (${error.message}).`));
   ffmpeg.on('close', (code, signal) => {
-    if (signal !== 'SIGKILL') console.log(`Radio ${station.name} : ffmpeg terminé (code ${code}${errors ? `, ${errors.trim().slice(-200)}` : ''}).`);
+    download.abort();
+    if (signal !== 'SIGKILL') console.log(`Radio ${station.name} : ffmpeg terminé (code ${code}, signal ${signal}${errors ? `, ${errors.trim().slice(-200)}` : ''}).`);
   });
 
-  return { ffmpeg, resource: createAudioResource(ffmpeg.stdout, { inputType: StreamType.OggOpus }) };
+  fetch(station.url, { headers: { 'User-Agent': 'CloudyBot' }, signal: download.signal })
+    .then((response) => {
+      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+      const body = Readable.fromWeb(response.body);
+      body.on('error', () => ffmpeg.stdin.end());
+      body.pipe(ffmpeg.stdin);
+    })
+    .catch((error) => {
+      if (!download.signal.aborted) console.error(`Radio ${station.name} : flux injoignable (${error.message}).`);
+      ffmpeg.stdin.end();
+    });
+
+  const stop = () => { download.abort(); ffmpeg.kill('SIGKILL'); };
+  return { ffmpeg, stop, resource: createAudioResource(ffmpeg.stdout, { inputType: StreamType.OggOpus }) };
 }
 
 function stopRadio(guildId) {
@@ -69,7 +86,7 @@ function stopRadio(guildId) {
   session.stopped = true;
   sessions.delete(guildId);
   session.player.stop(true);
-  session.ffmpeg?.kill('SIGKILL');
+  session.stream?.stop();
   session.connection?.off('stateChange', session.onConnection);
   return true;
 }
@@ -79,17 +96,18 @@ function playRadio(connection, station) {
   stopRadio(guildId);
 
   const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });
-  const session = { station, player, ffmpeg: null, restarts: 0, stopped: false };
+  const session = { station, player, stream: null, restarts: 0, stopped: false };
   sessions.set(guildId, session);
 
   const play = () => {
-    session.ffmpeg?.kill('SIGKILL');
-    const { ffmpeg, resource } = startStream(station);
-    session.ffmpeg = ffmpeg;
+    session.stream?.stop();
+    session.stream = startStream(station);
+    const { resource } = session.stream;
     player.play(resource);
   };
 
-  player.on(AudioPlayerStatus.Playing, () => { session.restarts = 0; });
+  // Le compteur de relances ne repart à zéro qu'après une vraie écoute, pas au premier son.
+  player.on(AudioPlayerStatus.Playing, () => { session.playingSince = Date.now(); });
   // Suivi dans les logs : on voit si le son démarre vraiment, et sinon où ça bloque.
   player.on('stateChange', (oldState, newState) => {
     if (oldState.status !== newState.status) console.log(`Radio ${station.name} : lecteur ${oldState.status} -> ${newState.status}`);
@@ -102,12 +120,14 @@ function playRadio(connection, station) {
   setTimeout(() => {
     if (session.stopped) return;
     const seconds = Math.round((player.state.playbackDuration ?? 0) / 1000);
-    console.log(`Radio ${station.name} : après 15 s, lecteur ${player.state.status}, ${seconds} s envoyées, connexion ${connection.state.status}, ffmpeg ${session.ffmpeg?.exitCode ?? 'en cours'}.`);
+    console.log(`Radio ${station.name} : après 15 s, lecteur ${player.state.status}, ${seconds} s envoyées, connexion ${connection.state.status}, ffmpeg ${session.stream?.ffmpeg.exitCode ?? 'en cours'}.`);
   }, 15000);
   player.on('error', (error) => console.error(`Radio ${station.name} : ${error.message}`));
   // Flux coupé sans qu'on l'ait demandé : on relance quelques fois avant d'abandonner.
   player.on(AudioPlayerStatus.Idle, () => {
     if (session.stopped) return;
+    if (session.playingSince && Date.now() - session.playingSince > STABLE_PLAY_MS) session.restarts = 0;
+    session.playingSince = null;
     if (session.restarts >= MAX_RESTARTS) {
       logError(`Radio ${station.name}`, new Error(`flux injoignable après ${MAX_RESTARTS} relances, radio arrêtée`));
       stopRadio(guildId);
