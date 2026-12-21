@@ -1,5 +1,5 @@
 const {
-  SlashCommandBuilder, MessageFlags, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder
+  SlashCommandBuilder, MessageFlags, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle
 } = require('discord.js');
 const { isStaffMember } = require('../../utils/permissions');
 const { logError } = require('../../utils/logger');
@@ -7,24 +7,8 @@ const { joinRefusal, controlRefusal, connectTo } = require('../../utils/voiceJoi
 const music = require('../../utils/music');
 const { VIOLET_CLAIR } = require('../../utils/palette');
 
-const UPLOAD_LIMIT_BY_BOOST = [10, 10, 50, 100]; // Mo, selon le niveau de boost du serveur
 const REQUEST_COOLDOWN_MS = 60 * 1000;
 const lastRequest = new Map(); // userId -> date de la dernière proposition
-
-function uploadLimitBytes(guild) {
-  return (UPLOAD_LIMIT_BY_BOOST[guild.premiumTier] ?? 10) * 1024 * 1024;
-}
-
-// Nom de fichier propre à partir du titre choisi (Discord affiche le nom du fichier dans la bibliothèque).
-function requestFilename(title, originalName) {
-  const extension = originalName.match(music.AUDIO_FILE)?.[0].toLowerCase() ?? '.mp3';
-  const base = (title || originalName.replace(music.AUDIO_FILE, ''))
-    .replace(/[\\/:*?"<>|]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 90);
-  return `${base || 'morceau'}${extension}`;
-}
 
 async function startPlayback(interaction, tracks, { replace }) {
   const refusal = joinRefusal(interaction, { speak: true });
@@ -140,20 +124,9 @@ function requestButtons(userId, acceptId, acceptLabel) {
   );
 }
 
-async function propose(interaction) {
-  const file = interaction.options.getAttachment('fichier');
-  const link = interaction.options.getString('lien');
-
-  if (Boolean(file) === Boolean(link)) {
-    await interaction.reply({ content: 'Donne soit un fichier audio, soit un lien Spotify (un seul des deux).', flags: MessageFlags.Ephemeral });
-    return;
-  }
-  return file ? proposeFile(interaction, file) : proposeSpotify(interaction, link);
-}
-
 // Demande par lien : le staff trouve le MP3 lui-même et le dépose dans la bibliothèque.
-async function proposeSpotify(interaction, link) {
-  const url = spotifyTrackUrl(link);
+async function propose(interaction) {
+  const url = spotifyTrackUrl(interaction.options.getString('lien'));
   if (!url) {
     await interaction.reply({ content: 'Il faut le lien d\'un morceau Spotify (open.spotify.com/track/...). Les albums et playlists ne sont pas acceptés.', flags: MessageFlags.Ephemeral });
     return;
@@ -178,43 +151,6 @@ async function proposeSpotify(interaction, link) {
   await interaction.editReply('Demande envoyée au staff. Tu recevras un message privé quand elle sera traitée.');
 }
 
-async function proposeFile(interaction, file) {
-  const title = interaction.options.getString('titre');
-  const limit = uploadLimitBytes(interaction.guild);
-
-  if (!music.AUDIO_FILE.test(file.name)) {
-    await interaction.reply({ content: 'Envoie un fichier audio (mp3, m4a, ogg, flac, wav...).', flags: MessageFlags.Ephemeral });
-    return;
-  }
-  if (file.size > limit) {
-    await interaction.reply({ content: `Fichier trop lourd : ${Math.round(limit / 1024 / 1024)} Mo maximum.`, flags: MessageFlags.Ephemeral });
-    return;
-  }
-  const wait = cooldownRefusal(interaction);
-  if (wait) {
-    await interaction.reply({ content: wait, flags: MessageFlags.Ephemeral });
-    return;
-  }
-
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  lastRequest.set(interaction.user.id, Date.now());
-
-  const response = await fetch(file.url);
-  if (!response.ok) throw new Error(`téléchargement de la proposition refusé (HTTP ${response.status})`);
-  const filename = requestFilename(title, file.name);
-
-  const channel = await interaction.client.channels.fetch(music.REQUESTS_CHANNEL_ID);
-  const buttons = requestButtons(interaction.user.id, 'accepter', 'Accepter');
-  await channel.send({
-    content: `📥 <@${interaction.user.id}> propose **${filename.replace(music.AUDIO_FILE, '')}**. Écoute le fichier, puis accepte ou refuse.`,
-    files: [new AttachmentBuilder(Buffer.from(await response.arrayBuffer()), { name: filename })],
-    components: [buttons],
-    allowedMentions: { parse: [] }
-  });
-
-  await interaction.editReply('Proposition envoyée au staff. Tu recevras un message privé quand elle sera traitée.');
-}
-
 async function notifyRequester(client, userId, text) {
   const user = await client.users.fetch(userId).catch(() => null);
   await user?.send(text).catch(() => null); // messages privés fermés : tant pis
@@ -234,10 +170,9 @@ module.exports = {
     .addSubcommand((sub) => sub.setName('stop').setDescription('Arrête la musique et vide la file (le bot reste dans le salon).'))
     .addSubcommand((sub) => sub
       .setName('proposer')
-      .setDescription('Propose un morceau (fichier audio ou lien Spotify), validé par le staff.')
-      .addAttachmentOption((o) => o.setName('fichier').setDescription('Fichier audio (mp3, m4a...)'))
-      .addStringOption((o) => o.setName('lien').setDescription('Ou un lien Spotify du morceau'))
-      .addStringOption((o) => o.setName('titre').setDescription('Titre à afficher (sinon le nom du fichier)').setMaxLength(90))),
+      .setDescription('Propose un morceau Spotify, validé par le staff.')
+      .addStringOption((o) => o.setName('lien').setDescription('Lien Spotify du morceau').setRequired(true))
+      .addStringOption((o) => o.setName('titre').setDescription('Titre à afficher (sinon celui de Spotify)').setMaxLength(90))),
 
   async execute(interaction) {
     const handlers = { jouer: play, aleatoire: shuffleAll, suivant: next, file: showQueue, stop, proposer: propose };
@@ -258,7 +193,7 @@ module.exports = {
     await interaction.respond(found.map((t) => ({ name: t.title.slice(0, 100), value: t.id })));
   },
 
-  // Boutons Accepter / Refuser dans 📥・demandes-musique (customId "musique:<action>:<id du membre>").
+  // Boutons Ajouté / Refuser dans 📥・demandes-musique (customId "musique:<action>:<id du membre>").
   async handleButton(interaction, action) {
     if (!isStaffMember(interaction.member)) {
       await interaction.reply({ content: 'Réservé au staff.', flags: MessageFlags.Ephemeral });
@@ -266,7 +201,6 @@ module.exports = {
     }
 
     const requesterId = interaction.customId.split(':')[2];
-    const attachment = interaction.message.attachments.first();
     const title = /\*\*(.+?)\*\*/.exec(interaction.message.content)?.[1] ?? 'ce morceau';
 
     // Demande par lien : le bot n'a pas le son, le staff doit avoir déposé le MP3 avant de valider.
@@ -284,38 +218,22 @@ module.exports = {
 
     await interaction.deferUpdate();
 
-    if (action === 'accepter') {
-      if (!attachment) throw new Error('la demande ne contient plus de fichier');
-      const response = await fetch(attachment.url);
-      if (!response.ok) throw new Error(`téléchargement de la demande refusé (HTTP ${response.status})`);
-
-      const library = await interaction.client.channels.fetch(music.MUSIC_CHANNEL_ID);
-      await library.send({
-        content: `Proposé par <@${requesterId}>`,
-        files: [new AttachmentBuilder(Buffer.from(await response.arrayBuffer()), { name: attachment.name })],
-        allowedMentions: { parse: [] }
-      });
-      music.invalidateLibrary();
-      await notifyRequester(interaction.client, requesterId, `🎵 Ta proposition **${title}** a été ajoutée à la bibliothèque de CloudyCat.`);
-    } else if (action === 'ajoute') {
+    if (action === 'ajoute') {
       music.invalidateLibrary();
       await notifyRequester(interaction.client, requesterId, `🎵 Ta demande **${title}** a été ajoutée à la bibliothèque de CloudyCat.`);
     } else {
       await notifyRequester(interaction.client, requesterId, `Ta proposition **${title}** n'a pas été retenue par le staff de CloudyCat.`);
     }
 
-    const accepted = action === 'accepter' || action === 'ajoute';
+    const accepted = action === 'ajoute';
     const verdict = accepted ? `✅ Acceptée par <@${interaction.user.id}>` : `❌ Refusée par <@${interaction.user.id}>`;
-    // Refusée : le fichier est retiré du salon, il n'a plus de raison d'être gardé.
     await interaction.editReply({
       content: `${interaction.message.content}\n${verdict}`,
       components: [],
-      ...(accepted ? {} : { attachments: [] }),
       allowedMentions: { parse: [] }
     });
   },
 
   // Exportés pour les tests.
-  requestFilename,
   spotifyTrackUrl
 };

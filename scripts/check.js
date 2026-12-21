@@ -296,12 +296,11 @@ function jsFiles(dir) {
   await check('/musique : refus clairs et propositions contrôlées', async () => {
     const musique = require('../src/commands/general/musique');
     const { guild, channel, member, sent } = fakeVoiceGuild();
-    guild.premiumTier = 0;
     const a = channel('a'), b = channel('b');
     const lucas = member('lucas');
     const run = async (sub, options = {}, who = lucas) => {
       const i = fakeInteraction(guild, who);
-      i.options = { getSubcommand: () => sub, getString: (k) => options[k] ?? null, getAttachment: (k) => options[k] };
+      i.options = { getSubcommand: () => sub, getString: (k) => options[k] ?? null };
       await musique.execute(i);
       return i.answers[0];
     };
@@ -313,23 +312,18 @@ function jsFiles(dir) {
     guild.members.me.moveTo(a); lucas.moveTo(b);
     assert.match((await run('suivant')).text, /Rejoins #a/, 'passer un morceau depuis un autre salon');
 
-    assert.match((await run('proposer', { fichier: { name: 'photo.png', size: 10 } })).text, /fichier audio/);
-    assert.match((await run('proposer', { fichier: { name: 'gros.mp3', size: 11 * 1024 * 1024 } })).text, /trop lourd : 10 Mo/);
     assert.strictEqual(sent.length, 0, 'aucune connexion vocale après un refus');
 
-    assert.match((await run('proposer', {})).text, /soit un fichier audio, soit un lien Spotify/, 'ni fichier ni lien');
-    assert.match((await run('proposer', { fichier: { name: 'a.mp3', size: 10 }, lien: 'https://open.spotify.com/track/25DOfzfpERYnUtEauoZgNA' })).text, /un seul des deux/);
+    assert.match((await run('proposer', { lien: 'mon son préféré' })).text, /lien d'un morceau Spotify/, 'du texte au lieu d\'un lien');
     assert.match((await run('proposer', { lien: 'https://open.spotify.com/album/59i6c9Y4NtR28gdkQ4Bg0S' })).text, /albums et playlists/, 'un album est refusé');
     assert.match((await run('proposer', { lien: 'https://exemple.com/track/25DOfzfpERYnUtEauoZgNA' })).text, /lien d'un morceau Spotify/, 'un autre site est refusé');
     assert.strictEqual(musique.spotifyTrackUrl('https://open.spotify.com/intl-fr/track/25DOfzfpERYnUtEauoZgNA?si=6935786e887a4f7'), 'https://open.spotify.com/track/25DOfzfpERYnUtEauoZgNA', 'lien partagé depuis l\'appli');
     assert.strictEqual(musique.spotifyTrackUrl('https://open.spotify.com.pirate.io/track/25DOfzfpERYnUtEauoZgNA'), null, 'faux domaine refusé');
 
-    assert.strictEqual(musique.requestFilename('  Jefe / Ninho ', 'x.MP3'), 'Jefe Ninho.mp3', 'titre nettoyé, extension gardée');
-    assert.strictEqual(musique.requestFilename(null, 'son_perso.m4a'), 'son_perso.m4a');
 
     const refus = fakeInteraction(guild, lucas);
-    Object.assign(refus, { customId: 'musique:accepter:123', message: { attachments: new Collection() } });
-    await musique.handleButton(refus, 'accepter');
+    Object.assign(refus, { customId: 'musique:ajoute:123', message: { attachments: new Collection() } });
+    await musique.handleButton(refus, 'ajoute');
     assert.match(refus.answers[0].text, /Réservé au staff/, 'un non-staff ne peut pas valider une demande');
 
     // « Ajouté » sur une demande Spotify : refusé tant que le MP3 n'est pas dans la bibliothèque.
