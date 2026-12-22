@@ -3,10 +3,15 @@ const config = require('./../config');
 
 const TICKET_CATEGORY_NAME = '🎫 Tickets';
 
+// Toute catégorie dont le nom contient « ticket » (« 🎫 Tickets », « Tickets »...) : un renommage
+// par le staff ne doit pas faire créer une deuxième catégorie.
+function isTicketCategory(channel) {
+  return channel.type === ChannelType.GuildCategory && /tickets?/i.test(channel.name);
+}
+
 async function getOrCreateCategory(guild) {
-  let category = guild.channels.cache.find(
-    (channel) => channel.type === ChannelType.GuildCategory && channel.name === TICKET_CATEGORY_NAME
-  );
+  const categories = guild.channels.cache.filter(isTicketCategory);
+  let category = categories.find((channel) => channel.name === TICKET_CATEGORY_NAME) ?? categories.first();
 
   if (!category) {
     category = await guild.channels.create({ name: TICKET_CATEGORY_NAME, type: ChannelType.GuildCategory });
@@ -100,4 +105,6 @@ async function closeTicketChannel(channel, closedBy) {
   }, 5000);
 }
 
-module.exports = { getOrCreateCategory, findExistingTicket, createTicketChannel, closeTicketChannel };
+module.exports = {
+  isTicketCategory, getOrCreateCategory, findExistingTicket, createTicketChannel, closeTicketChannel
+};

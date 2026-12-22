@@ -161,6 +161,17 @@ function jsFiles(dir) {
     assert.strictEqual((code.match(/allowedMentions: \{ parse: \[\] \}/g) || []).length, 2, 'les deux annonces partent sans mention');
   });
 
+  await check('Tickets : une seule catégorie, même renommée', () => {
+    const { ChannelType } = require('discord.js');
+    const { isTicketCategory } = require('../src/utils/tickets');
+    const cat = (name, type = ChannelType.GuildCategory) => ({ name, type });
+    assert(isTicketCategory(cat('🎫 Tickets')));
+    assert(isTicketCategory(cat('Tickets')), 'catégorie renommée sans emoji');
+    assert(isTicketCategory(cat('🎟️ TICKET')));
+    assert(!isTicketCategory(cat('Support')), 'Support n\'est pas la catégorie des tickets');
+    assert(!isTicketCategory(cat('ticket-chiyan', ChannelType.GuildText)), 'un salon de ticket n\'est pas une catégorie');
+  });
+
   // Faux serveur pour les commandes vocales : aucune connexion à Discord.
   const { Collection } = require('discord.js');
   function fakeVoiceGuild() {
