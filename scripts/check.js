@@ -131,6 +131,36 @@ function jsFiles(dir) {
     assert.strictEqual(isNewLive({ id: '1', lastSeen: now - SAME_LIVE_GAP_MS - 60e3 }, '2', now), true, 'nouveau live plus tard');
   });
 
+  await check('Lives : tout membre en live est suivi, sans mention', () => {
+    const { ActivityType, Collection } = require('discord.js');
+    const live = require('../src/utils/liveAnnounce');
+    assert.strictEqual(live.TWITCH_URL.exec('https://www.twitch.tv/Chiyan_Wawa')?.[1], 'Chiyan_Wawa');
+    assert.strictEqual(live.TWITCH_URL.exec('https://twitch.tv/x/videos'), null, 'pas une chaîne');
+
+    const presence = (id, activities, bot = false) => [id, { member: { id, displayName: id, user: { bot } }, activities }];
+    const twitch = { type: ActivityType.Streaming, name: 'Twitch', url: 'https://www.twitch.tv/Chiyan_Wawa' };
+    const youtube = { type: ActivityType.Streaming, name: 'YouTube', url: 'https://www.youtube.com/watch?v=abc' };
+    const presences = new Collection([
+      presence('chiyan', [twitch]),
+      presence('lucas', [{ type: ActivityType.Streaming, name: 'Twitch', url: 'https://twitch.tv/lucanemone' }]),
+      presence('tom', [youtube]),
+      presence('joueur', [{ type: ActivityType.Playing, name: 'VALORANT' }]),
+      presence('robot', [twitch], true)
+    ]);
+    const config = require('../src/config');
+    const client = { guilds: { cache: new Collection([[config.guildId, { presences: { cache: presences } }]]) } };
+    const streaming = live.streamingMembers(client);
+    assert.deepStrictEqual(streaming.map((x) => x.member.id), ['chiyan', 'lucas', 'tom'], 'membres en live, sans les joueurs ni les bots');
+    assert.deepStrictEqual(live.twitchLoginsToCheck(streaming), ['biskar8', 'lucanemone', 'chiyan_wawa'], 'chaînes fixes + membres, sans doublon');
+
+    assert.strictEqual(live.startedStreaming({ activities: [] }, { activities: [twitch] }), true, 'passage en live');
+    assert.strictEqual(live.startedStreaming({ activities: [twitch] }, { activities: [twitch] }), false, 'déjà en live');
+    assert.strictEqual(live.startedStreaming(null, { activities: [{ type: ActivityType.Playing, name: 'x' }] }), false);
+
+    const code = require('fs').readFileSync(require.resolve('../src/utils/liveAnnounce'), 'utf8');
+    assert.strictEqual((code.match(/allowedMentions: \{ parse: \[\] \}/g) || []).length, 2, 'les deux annonces partent sans mention');
+  });
+
   // Faux serveur pour les commandes vocales : aucune connexion à Discord.
   const { Collection } = require('discord.js');
   function fakeVoiceGuild() {

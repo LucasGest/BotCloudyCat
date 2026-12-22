@@ -1,11 +1,14 @@
-const { EmbedBuilder } = require('discord.js');
+const { EmbedBuilder, ActivityType } = require('discord.js');
 const { getLiveStreams } = require('./twitch');
 const { getDb } = require('./firebase');
 const { logError } = require('./logger');
 const config = require('../config');
 const { VIOLET } = require('./palette');
 
+// Chaînes toujours suivies ; s'y ajoutent les membres dont le statut Discord affiche « En live ».
 const STREAMERS = ['biskar8', 'lucanemone'];
+const TWITCH_URL = /^https?:\/\/(?:www\.)?twitch\.tv\/([A-Za-z0-9_]{3,25})\/?$/i;
+const MAX_TWITCH_LOGINS = 100; // limite d'une requête Helix
 const ANNOUNCE_CHANNEL_ID = '1555946540202336286';
 const CHECK_INTERVAL_MS = 3 * 60 * 1000; // 3 min : largement dans les limites de l'API Helix
 // Un live coupé puis relancé dans ce délai est le même live : pas de nouvelle annonce.
@@ -74,7 +77,41 @@ async function announce(client, stream) {
     .setImage(`${thumbnail}?t=${Date.now()}`)
     .setTimestamp();
 
-  await channel.send({ content: `🔴 **${stream.user_name}** est en live !`, embeds: [embed] });
+  await channel.send({ content: `🔴 **${stream.user_name}** est en live !`, embeds: [embed], allowedMentions: { parse: [] } });
+}
+
+// Live hors Twitch (YouTube...) : seul le statut Discord le montre, l'annonce est faite à partir de lui.
+async function announceFromPresence(client, member, activity) {
+  const channel = await client.channels.fetch(ANNOUNCE_CHANNEL_ID).catch(() => null);
+  if (!channel?.isTextBased()) {
+    throw new Error(`salon d'annonce ${ANNOUNCE_CHANNEL_ID} introuvable`);
+  }
+  const name = member.displayName;
+  const embed = new EmbedBuilder()
+    .setColor(VIOLET)
+    .setAuthor({ name: `${name} est en live sur ${activity.name || 'un stream'} !`, iconURL: member.displayAvatarURL() })
+    .setTitle((activity.details || 'Sans titre').slice(0, 256))
+    .setURL(activity.url)
+    .setTimestamp();
+  if (activity.state) embed.addFields({ name: 'Jeu', value: activity.state.slice(0, 1024), inline: true });
+  await channel.send({ content: `🔴 **${name}** est en live !`, embeds: [embed], allowedMentions: { parse: [] } });
+}
+
+// Membres du serveur dont le statut Discord affiche « En live » (compte Twitch ou YouTube lié).
+function streamingMembers(client) {
+  const guild = client.guilds?.cache.get(config.guildId);
+  const found = [];
+  for (const presence of guild?.presences.cache.values() ?? []) {
+    if (presence.member?.user?.bot) continue;
+    const activity = presence.activities?.find((a) => a.type === ActivityType.Streaming && a.url);
+    if (activity) found.push({ member: presence.member, activity, twitchLogin: TWITCH_URL.exec(activity.url)?.[1]?.toLowerCase() ?? null });
+  }
+  return found;
+}
+
+// Chaînes à interroger : les fixes, plus celles des membres en live, sans doublon.
+function twitchLoginsToCheck(streaming) {
+  return [...new Set([...STREAMERS, ...streaming.map((s) => s.twitchLogin).filter(Boolean)])].slice(0, MAX_TWITCH_LOGINS);
 }
 
 async function checkStreams(client) {
@@ -82,7 +119,8 @@ async function checkStreams(client) {
     return;
   }
 
-  const streams = await getLiveStreams(STREAMERS);
+  const streaming = streamingMembers(client);
+  const streams = await getLiveStreams(twitchLoginsToCheck(streaming));
   const now = Date.now();
 
   for (const stream of streams) {
@@ -97,6 +135,37 @@ async function checkStreams(client) {
       throw error;
     }
   }
+
+  // Lives hors Twitch : clé par membre ; tant que le statut reste « En live », lastSeen est rafraîchi
+  // toutes les 3 min, donc pas de nouvelle annonce pour le même live.
+  for (const { member, activity, twitchLogin } of streaming) {
+    if (twitchLogin) continue; // déjà traité par l'API Twitch, qui confirme le live
+    const key = `discord_${member.id}`;
+    const { announce: isNew, previous } = await claim(key, activity.url, now);
+    if (!isNew) continue;
+    try {
+      await announceFromPresence(client, member, activity);
+      console.log(`📺 Live annoncé : ${member.displayName} (${activity.name})`);
+    } catch (error) {
+      await release(key, previous).catch(() => {});
+      throw error;
+    }
+  }
+}
+
+// Un membre vient de passer « En live » : vérification dans quelques secondes, sans attendre les 3 min.
+let soonTimer = null;
+function checkSoon(client) {
+  if (soonTimer || !config.twitch.clientId || !config.twitch.clientSecret) return;
+  soonTimer = setTimeout(() => {
+    soonTimer = null;
+    runCheck(client);
+  }, 15 * 1000);
+}
+
+function startedStreaming(oldPresence, newPresence) {
+  const live = (p) => Boolean(p?.activities?.some((a) => a.type === ActivityType.Streaming && a.url));
+  return live(newPresence) && !live(oldPresence);
 }
 
 // Panne de Twitch ou des identifiants : signalée dans le salon de logs dès la
@@ -133,4 +202,7 @@ function startLiveAnnounceScheduler(client) {
   setInterval(() => runCheck(client), CHECK_INTERVAL_MS);
 }
 
-module.exports = { startLiveAnnounceScheduler, isNewLive, SAME_LIVE_GAP_MS };
+module.exports = {
+  startLiveAnnounceScheduler, checkSoon, startedStreaming,
+  isNewLive, SAME_LIVE_GAP_MS, TWITCH_URL, streamingMembers, twitchLoginsToCheck
+};
