@@ -31,7 +31,21 @@ const IGNORED_APPS = [
   /^ea app$/i,
   /^ubisoft connect$/i,
   /^xbox( app)?$/i,
-  /geforce|nvidia/i
+  /geforce|nvidia/i,
+  // Code et création
+  /^(microsoft )?visual studio( code)?$/i,
+  /^vs ?code$/i,
+  /^cursor$/i,
+  /^(intellij idea|webstorm|pycharm|android studio|rider|clion|phpstorm)/i,
+  /^(sublime text|notepad\+\+|zed)$/i,
+  /^github desktop$/i,
+  /^(unity|unity hub|unreal editor|godot( engine)?)$/i,
+  /^(blender|blockbench|aseprite)$/i,
+  /^(adobe )?(photoshop|illustrator|premiere pro|after effects|lightroom)/i,
+  /^(figma|canva|capcut|davinci resolve)$/i,
+  // Musique, vidéo, navigation
+  /^(youtube|youtube music|twitch|netflix|crunchyroll|disney\+|prime video|deezer|apple music|soundcloud)$/i,
+  /^(google chrome|chrome|firefox|opera( gx)?|microsoft edge|brave)$/i
 ];
 
 // Uniformise le nom affiché par Discord : « Fortnite with Medal » (enregistreur

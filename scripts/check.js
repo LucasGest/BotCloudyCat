@@ -115,7 +115,8 @@ function jsFiles(dir) {
     const { normalizeActivityName, resolveGame } = require('../src/utils/games');
     assert.strictEqual(normalizeActivityName('Fortnite with Medal'), 'Fortnite');
     assert.strictEqual(normalizeActivityName('Overwatch®'), 'Overwatch');
-    for (const app of ['Medal', 'Spotify', 'OBS Studio', 'Riot Client', 'NVIDIA Overlay', '']) assert.strictEqual(normalizeActivityName(app), null, `« ${app} » ne doit pas compter comme un jeu`);
+    for (const app of ['Medal', 'Spotify', 'OBS Studio', 'Riot Client', 'NVIDIA Overlay', '', 'Visual Studio Code', 'IntelliJ IDEA Ultimate', 'Blender', 'YouTube Music', 'Opera GX', 'Adobe Photoshop 2026']) assert.strictEqual(normalizeActivityName(app), null, `« ${app} » ne doit pas compter comme un jeu`);
+    for (const game of ['VALORANT', 'Rocket League', 'Minecraft', 'Sea of Thieves', 'Unity Of Command', 'Code Vein', 'Visual Novel Maker']) assert.ok(normalizeActivityName(game), `« ${game} » est un jeu`);
     assert.strictEqual(resolveGame('VALORANT').key, 'valorant');
     assert.strictEqual(resolveGame('Lunar Client').key, 'minecraft');
     assert(resolveGame('Un jeu quelconque').auto, 'un jeu inconnu doit avoir un rôle automatique');
